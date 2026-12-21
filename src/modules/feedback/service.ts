@@ -1,3 +1,4 @@
+import {AdmissionBusy,feedbackWrites} from "@/infrastructure/database/admission";
 import {createHash,createHmac,randomBytes} from "node:crypto";
 import {databaseConflict,conflictBackoff} from "@/infrastructure/database/conflicts";
 import {Prisma} from "@/generated/prisma/client";
@@ -25,8 +26,10 @@ function checkLink(link:LiveLink|null):LiveLink {
 }
 function enabled(link:LiveLink){return link.location.business.settings!.enabledMethods.filter(m=>m==="TEXT"||m==="RATING"||m==="VOICE");}
 async function serial<T>(db:DB,run:(tx:Tx)=>Promise<T>):Promise<T>{
-  for(let attempt=0;attempt<8;attempt++)try{return await db.$transaction(run,{isolationLevel:"Serializable",maxWait:10000,timeout:15000});}catch(error){if(!databaseConflict(error))throw error;if(attempt===7)throw new RequestError(409,"RETRY_CONFLICT");await conflictBackoff(attempt);}
-  throw new RequestError(409,"RETRY_CONFLICT");
+  try{return await feedbackWrites.run(async()=>{
+    for(let attempt=0;attempt<8;attempt++)try{return await db.$transaction(run,{isolationLevel:"Serializable",maxWait:10000,timeout:15000});}catch(error){if(!databaseConflict(error))throw error;if(attempt===7)throw new RequestError(409,"RETRY_CONFLICT");await conflictBackoff(attempt);}
+    throw new RequestError(409,"RETRY_CONFLICT");
+  });}catch(error){if(error instanceof AdmissionBusy)throw new RequestError(429,"WRITE_ADMISSION_BUSY");throw error;}
 }
 export async function listLinks(ownerId:string,db:DB=getDatabase()){
   return db.feedbackLink.findMany({where:scoped(ownerId),select:linkSelect,orderBy:{createdAt:"desc"},take:50});

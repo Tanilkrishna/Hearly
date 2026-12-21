@@ -34,6 +34,7 @@ jobs:
       - run: pnpm db:migrate:test
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pnpm test:integration
+      - run: pnpm diagnose:restore --synthetic-only
       - run: pnpm worker:check
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}

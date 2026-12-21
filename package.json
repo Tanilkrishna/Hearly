@@ -8,9 +8,9 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "node --import tsx scripts/start-local.ts --dev",
     "build": "prisma generate && next build",
-    "start": "next start",
+    "start": "node --import tsx scripts/start-local.ts",
     "lint": "eslint .",
     "typecheck": "prisma generate && next typegen && tsc --noEmit",
     "test": "vitest run tests/unit",
@@ -24,7 +24,10 @@
     "worker": "node --import tsx src/worker/index.ts",
     "diagnose": "node --import tsx tools/diagnose/index.ts",
     "maintenance": "node --import tsx src/worker/maintenance.ts",
-    "diagnose:load": "node --import tsx tools/diagnose/load.ts"
+    "diagnose:load": "node --import tsx tools/diagnose/load.ts",
+    "release:check": "node --import tsx scripts/release-check.ts",
+    "release:replay-deletions": "node --import tsx scripts/replay-deletions.ts",
+    "diagnose:restore": "node --import tsx tools/diagnose/restore-drill.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

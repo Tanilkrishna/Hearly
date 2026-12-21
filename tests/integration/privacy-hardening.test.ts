@@ -108,3 +108,25 @@ it("enforces exact concurrent quota, rollover and bounded retention without dele
  await expect(accessFeedback(cap(fresh),db)).rejects.toThrow("RECEIPT_UNAVAILABLE");
  vi.stubEnv("FEEDBACK_SANDBOX_ENABLED","false");await expect(requireLocalPrivacy(db)).rejects.toThrow("PRIVACY_UNAVAILABLE");vi.stubEnv("FEEDBACK_SANDBOX_ENABLED","true");
 },60000);
+
+it("reconciles pending signed deletion intents without affecting unrelated feedback",async()=>{
+ const {mkdtemp,rm}=await import("node:fs/promises"),{tmpdir}=await import("node:os"),{join}=await import("node:path");
+ const {recordDeletionIntent,readDeletionIntents,assertJournalReconciled}=await import("@/modules/privacy/journal");
+ const {replayDeletionJournal}=await import("@/modules/privacy/service");
+ const directory=await mkdtemp(join(tmpdir(),"hearly-replay-"));
+ vi.stubEnv("HEARLY_DELETION_LEDGER_DIR",directory);vi.stubEnv("HEARLY_DELETION_LEDGER_KEY","cd".repeat(32));
+ try{
+  const s=await seed(),old=await submit(s,"VOICE"),keep=await submit(s,"TEXT"),deleted=await submit(s,"RATING");
+  await requestPrivacy({...cap(deleted),action:"DELETE",confirm:true},db);
+  expect(await readDeletionIntents()).toHaveLength(1);
+  await recordDeletionIntent({id:old.receiptId,businessId:s.business,sessionId:old.session},"DELETE");
+  const earlier=await startSession({publicToken:s.link.publicToken,noticeVersionId:s.p.notice.id,consent:true,language:"en"},db);
+  await recordDeletionIntent({id:randomUUID(),businessId:s.business,sessionId:earlier.sessionId},"WITHDRAW");
+  await expect(assertJournalReconciled(db)).rejects.toThrow("DELETION_REPLAY_REQUIRED");
+  expect(await replayDeletionJournal(db)).toEqual({entries:3,purged:2});
+  expect(await replayDeletionJournal(db)).toEqual({entries:3,purged:0});
+  expect(await db.audioAsset.count({where:{feedbackId:old.receiptId}})).toBe(0);
+  expect(await db.consentRecord.count({where:{sessionId:{in:[old.session,earlier.sessionId]}}})).toBe(0);
+  expect(await accessFeedback(cap(keep),db)).toMatchObject({writtenText:"Slow service"});
+ }finally{vi.stubEnv("HEARLY_DELETION_LEDGER_DIR",undefined);vi.stubEnv("HEARLY_DELETION_LEDGER_KEY",undefined);await rm(directory,{recursive:true,force:true});}
+},60000);

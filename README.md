@@ -64,3 +64,14 @@ pnpm maintenance           # opt-in local recurring retention until stopped
 ```
 
 For the synthetic HTTP burst only, start the app with the isolated browser test DB, set TEST_DATABASE_URL and DATABASE_URL to the same loopback hearly_test database, set TEST_FEEDBACK_LINK_TOKEN using scripts/seed-feedback-test.ts, and enable local test collection. Run `pnpm diagnose:load`. It writes 10 synthetic reviews and verifies 10 identical retries do not duplicate them. Never run against real data. See ADR-007 and S1.7 verification for outstanding release gates.
+
+## S1.8 local release preparation
+`pnpm dev` and `pnpm start` now require the configured loopback origin, a local hearly_dev or hearly_test database, local SMTP, disabled/fixture AI, and applied migrations. The server binds only 127.0.0.1; pass a port matching BETTER_AUTH_URL. The container image is a build artifact, not a public deployment configuration. No external ingress, reverse proxy or tunnel is supported.
+
+```sh
+pnpm release:check
+pnpm release:check --production  # intentionally fails: production prerequisites are open
+pnpm diagnose:restore --synthetic-only  # local test DB admin capability; creates and removes two new synthetic DBs
+```
+
+Optional local deletion journal (Linux-tested): create a dedicated private directory (0700) outside the repository and database backup, generate a separate 32-byte hex key, and configure HEARLY_DELETION_LEDGER_DIR and HEARLY_DELETION_LEDGER_KEY. Do not commit the key or journal. Keep the journal outside snapshot rollback. On an offline restore, stop the web app, workers and maintenance, restore the snapshot, configure the same independent journal/key, and run `pnpm release:replay-deletions --offline-confirm` on the restored local database before allowing service. Then run `pnpm release:check`. This replays full-feedback deletion/withdrawal/retention intents, not every retention event, exported file or external copy. Without the journal, never restore an older snapshot into service. See ADR-008 and S1.8 verification for scope and release blockers.

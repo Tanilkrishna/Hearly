@@ -1,3 +1,4 @@
+import {recordDeletionIntent,readDeletionIntents,journalConfig,assertJournalReconciled} from "./journal";
 import {createHash} from "node:crypto";
 import type {Prisma} from "@/generated/prisma/client";
 import {databaseConflict,conflictBackoff} from "@/infrastructure/database/conflicts";
@@ -85,6 +86,7 @@ export async function requestPrivacy(input:PrivacyRequest,db:DB=getDatabase()){
       return {status:"RECORDED",action:v.action};
     }
     const now=new Date();
+    await recordDeletionIntent(f,v.action);
     await tx.privacyReceipt.create({data:{tokenHash:cap.tokenHash,receiptId:f.id,action:v.action,completedAt:now,expiresAt:cap.expiresAt}});
     await purgeLocked(tx,f);
     return {status:"COMPLETED",action:v.action,completedAt:now};
@@ -100,6 +102,7 @@ export async function cleanupRetention(db:DB=getDatabase(),limit=50){
     const f=await lockResource(tx,id);if(!f)return 0;
     const row=await tx.feedback.findUniqueOrThrow({where:{id},select:{submittedAt:true}});
     if(row.submittedAt.getTime()>Date.now()-365*86400000)return 0;
+    await recordDeletionIntent(f,"RETENTION");
     await purgeLocked(tx,f);return 1;
   });
   const counts=await serial(db,async tx=>{
@@ -134,4 +137,29 @@ export async function accessAudio(input:AccessInput,db:DB=getDatabase()){
     if(!asset||asset.mime!=="audio/wav")throw new RequestError(404,"RECEIPT_UNAVAILABLE");
     return asset.bytes;
   },{isolationLevel:"RepeatableRead"});
+}
+
+// Offline recovery only. Every signature is verified before applying any deletion.
+export async function replayDeletionJournal(db:DB=getDatabase()){
+  await requireLocalPrivacy(db);
+  const config=journalConfig();if(!config)throw Error("DELETION_LEDGER_NOT_CONFIGURED");
+  const intents=await readDeletionIntents(config);
+  let purged=0;
+  for(const intent of intents)purged+=await serial(db,async tx=>{
+    const f=await lockResource(tx,intent.feedbackId);
+    if(f){
+      if(f.businessId!==intent.businessId||f.sessionId!==intent.sessionId)throw Error("DELETION_REPLAY_SCOPE_CONFLICT");
+      await purgeLocked(tx,f);return 1;
+    }
+    // An even older snapshot may contain the session but not its submitted feedback.
+    await tx.$queryRaw`SELECT id FROM feedback_sessions WHERE id=${intent.sessionId}::uuid FOR UPDATE`;
+    const session=await tx.feedbackSession.findUnique({where:{id:intent.sessionId},select:{id:true,link:{select:{businessId:true}},feedback:{select:{id:true}},completedAt:true}});
+    if(!session)return 0;
+    if(session.link.businessId!==intent.businessId||session.feedback)throw Error("DELETION_REPLAY_SCOPE_CONFLICT");
+    await tx.audioAsset.deleteMany({where:{sessionId:session.id,businessId:intent.businessId,state:"STAGED"}});
+    await tx.consentRecord.deleteMany({where:{sessionId:session.id}});
+    await tx.feedbackSession.delete({where:{id:session.id}});return 1;
+  });
+  await assertJournalReconciled(db,config);
+  return {entries:intents.length,purged};
 }
