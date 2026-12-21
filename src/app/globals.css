@@ -1,3 +1,14 @@
 @import "tailwindcss";
 :root { color-scheme: light; }
 body { margin: 0; background: #f7faf8; color: #17352a; font-family: system-ui, sans-serif; }
+.surface { background:#fff; border:1px solid #dce7df; border-radius:24px; padding:clamp(20px,5vw,36px); }
+.brand { font-size:1.5rem; font-weight:750; letter-spacing:-.05em; color:#126047; }
+label { display:block; font-size:.875rem; font-weight:600; }
+input:not([type=checkbox]),select { display:block; width:100%; margin-top:6px; padding:12px; border:1px solid #baccc2; border-radius:10px; background:#fff; color:#17352a; font:inherit; font-weight:400; }
+input[type=checkbox] { width:1rem; height:1rem; accent-color:#126047; }
+small { display:block; margin-top:4px; font-weight:400; color:#536b60; }
+.primary { display:inline-block; padding:12px 20px; border-radius:10px; background:#126047; color:#fff; font-weight:600; cursor:pointer; }
+.primary:disabled { opacity:.65; cursor:wait; }
+.text-link { color:#126047; text-decoration:underline; text-underline-offset:3px; cursor:pointer; font-weight:600; font-size:.875rem; }
+:focus-visible { outline:3px solid #11836a; outline-offset:3px; }
+::selection { background:#c5eada; color:#153b2c; }

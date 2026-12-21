@@ -1,5 +1,5 @@
 import { getDatabase } from "./client";
 export async function checkDatabase() {
-  const marker = await getDatabase().systemMetadata.findUnique({ where: { key: "foundation_version" } });
-  if (marker?.value !== "1") throw new Error("Foundation migration missing");
+  const markers=await getDatabase().systemMetadata.findMany({where:{key:{in:["foundation_version","auth_business_version"]}}});
+  if(!["foundation_version","auth_business_version"].every(key=>markers.some(marker=>marker.key===key&&marker.value==="1")))throw new Error("Required migrations missing");
 }

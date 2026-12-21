@@ -11,3 +11,121 @@ model SystemMetadata {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   @@map("system_metadata")
 }
+
+model User {
+  id            String @id @default(uuid()) @db.Uuid
+  name          String @db.VarChar(100)
+  email         String @unique @db.VarChar(254)
+  emailVerified Boolean @default(false) @map("email_verified")
+  image         String?
+  status        String @default("ACTIVE") @db.VarChar(16)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sessions      Session[]
+  accounts      Account[]
+  memberships   BusinessMembership[]
+  @@map("users")
+}
+
+model Session {
+  id        String @id @default(uuid()) @db.Uuid
+  token     String @unique
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  ipAddress String? @map("ip_address")
+  userAgent String? @map("user_agent")
+  userId    String @map("user_id") @db.Uuid
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model Account {
+  id                    String @id @default(uuid()) @db.Uuid
+  accountId             String @map("account_id")
+  providerId            String @map("provider_id")
+  userId                String @map("user_id") @db.Uuid
+  user                  User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String? @map("access_token")
+  refreshToken          String? @map("refresh_token")
+  idToken               String? @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+model Verification {
+  id         String @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  @@index([identifier])
+  @@index([expiresAt])
+  @@map("auth_verifications")
+}
+
+model RateLimit {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+  @@map("auth_rate_limits")
+}
+
+model Business {
+  id              String @id @default(uuid()) @db.Uuid
+  name            String @db.VarChar(120)
+  category        String @db.VarChar(32)
+  status          String @default("ACTIVE") @db.VarChar(16)
+  timezone        String @default("Asia/Kolkata") @db.VarChar(64)
+  defaultLanguage String @default("en") @map("default_language") @db.VarChar(8)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  memberships     BusinessMembership[]
+  locations       BusinessLocation[]
+  settings        BusinessSettings?
+  @@map("businesses")
+}
+
+model BusinessMembership {
+  businessId String @map("business_id") @db.Uuid
+  userId     String @map("user_id") @db.Uuid
+  role       String @default("OWNER") @db.VarChar(16)
+  status     String @default("ACTIVE") @db.VarChar(16)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user       User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@id([businessId, userId])
+  @@index([userId, status])
+  @@map("business_memberships")
+}
+
+model BusinessLocation {
+  id         String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  name       String @db.VarChar(120)
+  address    String? @db.VarChar(300)
+  status     String @default("ACTIVE") @db.VarChar(16)
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  @@index([businessId])
+  @@map("business_locations")
+}
+
+model BusinessSettings {
+  businessId       String @id @map("business_id") @db.Uuid
+  enabledMethods   String[] @default(["TEXT", "RATING"]) @map("enabled_methods")
+  collectionEnabled Boolean @default(false) @map("collection_enabled")
+  maxAudioSeconds  Int @default(30) @map("max_audio_seconds")
+  business         Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  @@map("business_settings")
+}
