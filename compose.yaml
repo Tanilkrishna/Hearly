@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hearly_dev
+      POSTGRES_PASSWORD: hearly_dev
+      POSTGRES_DB: hearly_dev
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["hearly_dev_db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hearly_dev -d hearly_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  postgres-test:
+    image: postgres:17-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: hearly_test
+      POSTGRES_PASSWORD: hearly_test
+      POSTGRES_DB: hearly_test
+    ports: ["127.0.0.1:5433:5432"]
+    tmpfs: ["/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hearly_test -d hearly_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  hearly_dev_db:

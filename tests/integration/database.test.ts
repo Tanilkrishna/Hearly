@@ -1,0 +1,10 @@
+import "dotenv/config";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { isolatedTestDatabase } from "@/config/env";
+import { createDatabase } from "@/infrastructure/database/client";
+let db: ReturnType<typeof createDatabase>;
+beforeAll(() => { db = createDatabase(isolatedTestDatabase()); });
+afterAll(async () => { await db?.$disconnect(); });
+it("connects to isolated PostgreSQL and verifies the applied migration", async () => {
+  expect(await db.systemMetadata.findUnique({where:{key:"foundation_version"}})).toMatchObject({value:"1"});
+});
