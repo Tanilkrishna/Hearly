@@ -1,6 +1,9 @@
 import { afterAll,beforeAll,describe,expect,it,vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { GET as getBusinessRoute, PATCH as patchBusinessRoute } from "@/app/api/v1/business/[id]/route";
+import { POST as createLinkRoute } from "@/app/api/v1/feedback-links/route";
+import { PATCH as patchLinkRoute } from "@/app/api/v1/feedback-links/[id]/route";
+import { GET as getQrRoute } from "@/app/api/v1/feedback-links/[id]/qr/route";
 import { createDatabase, getDatabase } from "@/infrastructure/database/client";
 import { isolatedTestDatabase } from "@/config/env";
 import { handleAuthRequest } from "@/modules/auth/http";
@@ -37,7 +40,7 @@ beforeAll(async()=>{
   await db.rateLimit.deleteMany();
 });
 afterAll(async()=>{
-  if(db){const users=await db.user.findMany({where:{email:{in:emails}},select:{id:true}});await db.business.deleteMany({where:{memberships:{some:{userId:{in:users.map(u=>u.id)}}}}});await db.user.deleteMany({where:{email:{in:emails}}});await db.$disconnect();await getDatabase().$disconnect();}vi.unstubAllEnvs();
+  if(db){const users=await db.user.findMany({where:{email:{in:emails}},select:{id:true}});await db.feedbackLink.deleteMany({where:{location:{business:{memberships:{some:{userId:{in:users.map(u=>u.id)}}}}}}});await db.business.deleteMany({where:{memberships:{some:{userId:{in:users.map(u=>u.id)}}}}});await db.user.deleteMany({where:{email:{in:emails}}});await db.$disconnect();await getDatabase().$disconnect();}vi.unstubAllEnvs();
 });
 describe("S1.2 real PostgreSQL auth and tenant boundary",()=>{
   it("verifies registration, denies unverified login, isolates tenants, resets and revokes sessions",async()=>{
@@ -73,6 +76,20 @@ describe("S1.2 real PostgreSQL auth and tenant boundary",()=>{
     expect((await getBusinessRoute(new Request(endpoint,{headers:{cookie}}),ctx)).status).toBe(200);
     expect((await getBusinessRoute(new Request(endpoint,{headers:{cookie:strangerCookie}}),ctx)).status).toBe(404);
     expect((await patchBusinessRoute(new Request(endpoint,{method:"PATCH",headers:{cookie,origin:"https://other.example","content-type":"application/json"},body:JSON.stringify({...profile,enabledMethods:["TEXT"],collectionEnabled:false})}),ctx)).status).toBe(403);
+    const linkUrl=origin+"/api/v1/feedback-links";
+    const qrCreation=await createLinkRoute(new Request(linkUrl,{method:"POST",headers:{cookie,origin,"content-type":"application/json"},body:JSON.stringify({businessId:business.id,label:"Test QR"})}));
+    expect(qrCreation.status).toBe(201);
+    const qrLink=(await qrCreation.json()).data;
+    const qrContext={params:Promise.resolve({id:qrLink.id})};
+    const qrUrl=linkUrl+"/"+qrLink.id+"/qr";
+    expect((await getQrRoute(new Request(qrUrl),qrContext)).status).toBe(401);
+    expect((await getQrRoute(new Request(qrUrl,{headers:{cookie:strangerCookie}}),qrContext)).status).toBe(404);
+    const qr=await getQrRoute(new Request(qrUrl,{headers:{cookie}}),qrContext);
+    expect(qr.status).toBe(200);expect(qr.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await qr.arrayBuffer()).subarray(0,8).toString("hex")).toBe("89504e470d0a1a0a");
+    const disabled=await patchLinkRoute(new Request(linkUrl+"/"+qrLink.id,{method:"PATCH",headers:{cookie,origin,"content-type":"application/json"},body:JSON.stringify({active:false})}),qrContext);
+    expect(disabled.status).toBe(200);
+    expect((await getQrRoute(new Request(qrUrl,{headers:{cookie}}),qrContext)).status).toBe(404);
     expect(await listBusinesses(strangerId,db)).toHaveLength(0);
     await expect(getBusiness(strangerId,business.id,db)).rejects.toThrow("NOT_FOUND");
     await expect(updateBusiness(strangerId,business.id,{...profile,name:"Wrong",enabledMethods:["TEXT"],collectionEnabled:false},db)).rejects.toThrow("NOT_FOUND");

@@ -1,5 +1,6 @@
 import type { CreateBusiness, UpdateBusiness } from "./contracts";
 import { getDatabase, createDatabase } from "@/infrastructure/database/client";
+import { sandboxCollectionEnabled } from "@/modules/feedback/config";
 import { Prisma } from "@/generated/prisma/client";
 type DB = ReturnType<typeof createDatabase>;
 export class BusinessError extends Error {
@@ -33,6 +34,7 @@ export async function createBusiness(userId:string,input:CreateBusiness,db:DB=ge
   }
 }
 export async function updateBusiness(userId:string,id:string,input:UpdateBusiness,db:DB=getDatabase()) {
+  if(input.collectionEnabled&&(!sandboxCollectionEnabled()||!input.enabledMethods.some(m=>m==="TEXT"||m==="RATING")))throw new BusinessError("FORBIDDEN");
   return db.$transaction(async tx=>{
     const {locationName,address,enabledMethods,collectionEnabled,...profile}=input;
     const updated=await tx.business.updateMany({where:scoped(userId,id),data:profile});

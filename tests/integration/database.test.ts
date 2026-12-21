@@ -8,4 +8,5 @@ afterAll(async () => { await db?.$disconnect(); });
 it("connects to isolated PostgreSQL and verifies the applied migration", async () => {
   expect(await db.systemMetadata.findUnique({where:{key:"foundation_version"}})).toMatchObject({value:"1"});
   expect(await db.systemMetadata.findUnique({where:{key:"auth_business_version"}})).toMatchObject({value:"1"});
+  expect(await db.systemMetadata.findUnique({where:{key:"feedback_collection_version"}})).toMatchObject({value:"1"});
 });

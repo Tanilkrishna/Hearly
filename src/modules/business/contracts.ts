@@ -12,8 +12,7 @@ const profile = z.object({
 export const createBusinessSchema = profile;
 export const updateBusinessSchema = profile.extend({
   enabledMethods:z.array(z.enum(methods)).max(3).refine(values=>new Set(values).size===values.length),
-  // Collection is not available until S1.3; saving preferences must never advertise a live feature.
-  collectionEnabled:z.literal(false),
-}).strict();
+  collectionEnabled:z.boolean(),
+}).strict().refine(v=>!v.collectionEnabled||v.enabledMethods.some(m=>m==="TEXT"||m==="RATING"),"Enable text or rating first");
 export type CreateBusiness = z.infer<typeof createBusinessSchema>;
 export type UpdateBusiness = z.infer<typeof updateBusinessSchema>;

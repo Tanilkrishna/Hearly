@@ -117,6 +117,8 @@ model BusinessLocation {
   address    String? @db.VarChar(300)
   status     String @default("ACTIVE") @db.VarChar(16)
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  feedbackLinks FeedbackLink[]
+  @@unique([id,businessId])
   @@index([businessId])
   @@map("business_locations")
 }
@@ -128,4 +130,115 @@ model BusinessSettings {
   maxAudioSeconds  Int @default(30) @map("max_audio_seconds")
   business         Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   @@map("business_settings")
+}
+
+model FeedbackLink {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  locationId String @map("location_id") @db.Uuid
+  publicToken String @unique @map("public_token") @db.VarChar(43)
+  label String @db.VarChar(80)
+  active Boolean @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  disabledAt DateTime? @map("disabled_at") @db.Timestamptz(3)
+  location BusinessLocation @relation(fields:[locationId,businessId],references:[id,businessId],onDelete:Restrict)
+  sessions FeedbackSession[]
+  feedback Feedback[]
+  @@unique([id,businessId,locationId])
+  @@index([businessId,createdAt])
+  @@map("feedback_links")
+}
+
+model PrivacyNoticeVersion {
+  id String @id @db.Uuid
+  version String @db.VarChar(32)
+  locale String @db.VarChar(8)
+  purpose String @db.VarChar(32)
+  content String
+  effectiveAt DateTime @map("effective_at") @db.Timestamptz(3)
+  consents ConsentRecord[]
+  @@unique([version,locale,purpose])
+  @@map("privacy_notice_versions")
+}
+
+model FeedbackSession {
+  id String @id @default(uuid()) @db.Uuid
+  linkId String @map("link_id") @db.Uuid
+  tokenHash String @unique @map("token_hash") @db.VarChar(64)
+  startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  language String @db.VarChar(8)
+  link FeedbackLink @relation(fields:[linkId],references:[id],onDelete:Restrict)
+  consent ConsentRecord?
+  feedback Feedback?
+  @@unique([id,linkId])
+  @@index([linkId,startedAt])
+  @@index([expiresAt])
+  @@map("feedback_sessions")
+}
+
+model ConsentRecord {
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @unique @map("session_id") @db.Uuid
+  noticeVersionId String @map("notice_version_id") @db.Uuid
+  noticeLanguage String @map("notice_language") @db.VarChar(8)
+  purpose String @db.VarChar(32)
+  decision Boolean
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  session FeedbackSession @relation(fields:[sessionId],references:[id],onDelete:Restrict)
+  notice PrivacyNoticeVersion @relation(fields:[noticeVersionId],references:[id],onDelete:Restrict)
+  @@map("consent_records")
+}
+
+model Feedback {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  locationId String @map("location_id") @db.Uuid
+  linkId String @map("link_id") @db.Uuid
+  sessionId String @unique @map("session_id") @db.Uuid
+  submissionKey String @map("submission_key") @db.Uuid
+  payloadDigest String @map("payload_digest") @db.VarChar(64)
+  contentType String @map("content_type") @db.VarChar(16)
+  rating Int?
+  writtenText String? @map("written_text") @db.VarChar(1000)
+  selectedLanguage String @map("selected_language") @db.VarChar(8)
+  reviewStatus String @default("NEW") @map("review_status") @db.VarChar(16)
+  privacyState String @default("ACTIVE") @map("privacy_state") @db.VarChar(16)
+  generation Int @default(0)
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  link FeedbackLink @relation(fields:[linkId,businessId,locationId],references:[id,businessId,locationId],onDelete:Restrict)
+  session FeedbackSession @relation(fields:[sessionId,linkId],references:[id,linkId],onDelete:Restrict)
+  accessToken FeedbackAccessToken?
+  jobs ProcessingJob[]
+  @@unique([sessionId,linkId])
+  @@unique([businessId,submissionKey])
+  @@unique([id,businessId])
+  @@index([businessId,submittedAt,id])
+  @@map("feedback")
+}
+
+model FeedbackAccessToken {
+  feedbackId String @id @map("feedback_id") @db.Uuid
+  tokenHash String @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  feedback Feedback @relation(fields:[feedbackId],references:[id],onDelete:Cascade)
+  @@map("feedback_access_tokens")
+}
+
+model ProcessingJob {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  feedbackId String @map("feedback_id") @db.Uuid
+  type String @db.VarChar(32)
+  status String @default("PENDING") @db.VarChar(16)
+  idempotencyKey String @unique @map("idempotency_key") @db.VarChar(100)
+  attemptCount Int @default(0) @map("attempt_count")
+  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(3)
+  generation Int @default(0)
+  feedback Feedback @relation(fields:[feedbackId,businessId],references:[id,businessId],onDelete:Restrict)
+  @@index([status,availableAt])
+  @@map("processing_jobs")
 }

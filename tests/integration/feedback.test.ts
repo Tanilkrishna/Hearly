@@ -1,0 +1,55 @@
+import {afterAll,beforeAll,expect,it,vi} from "vitest";
+import {randomUUID,createHash} from "node:crypto";
+import {isolatedTestDatabase} from "@/config/env";
+import {createDatabase} from "@/infrastructure/database/client";
+import {createBusiness,updateBusiness} from "@/modules/business/service";
+import {createLink,disableLink,getLink,listLinks,resolvePublicLink,startSession,submitFeedback} from "@/modules/feedback/service";
+let db:ReturnType<typeof createDatabase>;
+const userIds:string[]=[],businessIds:string[]=[];
+const profile={name:"Synthetic salon",category:"SALON" as const,defaultLanguage:"te" as const,timezone:"Asia/Kolkata",locationName:"Test counter",address:"Private test address"};
+beforeAll(async()=>{db=createDatabase(isolatedTestDatabase());vi.stubEnv("FEEDBACK_SANDBOX_ENABLED","true");vi.stubEnv("BETTER_AUTH_URL","http://127.0.0.1:3100");});
+afterAll(async()=>{if(db){
+  await db.processingJob.deleteMany({where:{businessId:{in:businessIds}}});
+  await db.feedback.deleteMany({where:{businessId:{in:businessIds}}});
+  await db.consentRecord.deleteMany({where:{session:{link:{businessId:{in:businessIds}}}}});
+  await db.feedbackSession.deleteMany({where:{link:{businessId:{in:businessIds}}}});
+  await db.feedbackLink.deleteMany({where:{businessId:{in:businessIds}}});
+  await db.business.deleteMany({where:{id:{in:businessIds}}});
+  await db.user.deleteMany({where:{id:{in:userIds}}});await db.$disconnect();
+}vi.unstubAllEnvs();});
+it("enforces tenant, consent, active link, atomic idempotency, receipt and pending job boundaries",async()=>{
+  for(let i=0;i<2;i++){const user=await db.user.create({data:{name:"Synthetic owner",email:randomUUID()+"@example.test",emailVerified:true}});userIds.push(user.id);const b=await createBusiness(user.id,profile,db);businessIds.push(b.id);}
+  const [owner,other]=userIds,[businessId,otherBusiness]=businessIds;
+  const link=await createLink(owner,{businessId,label:"Counter"},db);
+  await expect(createLink(other,{businessId,label:"Forbidden"},db)).rejects.toThrow("NOT_FOUND");
+  await expect(getLink(other,link.id,db)).rejects.toThrow("NOT_FOUND");await expect(disableLink(other,link.id,db)).rejects.toThrow("NOT_FOUND");
+  expect(await listLinks(other,db)).toHaveLength(0);
+  await expect(resolvePublicLink(link.publicToken,db)).rejects.toThrow("LINK_UNAVAILABLE");
+  await updateBusiness(owner,businessId,{...profile,enabledMethods:["TEXT","RATING"],collectionEnabled:true},db);
+  const publicData=await resolvePublicLink(link.publicToken,db);
+  expect(publicData.businessName).toBe(profile.name);expect(JSON.stringify(publicData)).not.toContain(profile.address);expect(JSON.stringify(publicData)).not.toContain(businessId);
+  vi.stubEnv("FEEDBACK_SANDBOX_ENABLED","false");await expect(resolvePublicLink(link.publicToken,db)).rejects.toThrow("COLLECTION_UNAVAILABLE");vi.stubEnv("FEEDBACK_SANDBOX_ENABLED","true");
+  const sessionInput={publicToken:link.publicToken,noticeVersionId:publicData.notice.id,consent:true as const,language:"te" as const};
+  await expect(startSession({...sessionInput,noticeVersionId:randomUUID()},db)).rejects.toThrow("NOTICE_CHANGED");
+  const session=await startSession(sessionInput,db);
+  const saved=await db.feedbackSession.findUniqueOrThrow({where:{id:session.sessionId},include:{consent:true}});expect(saved.tokenHash).not.toBe(session.sessionToken);expect(saved.consent?.noticeLanguage).toBe("en");
+  const payload={sessionId:session.sessionId,sessionToken:session.sessionToken,submissionKey:randomUUID(),contentType:"TEXT" as const,rating:5,writtenText:"Synthetic feedback"};
+  await expect(submitFeedback({...payload,sessionToken:"B".repeat(43)},db)).rejects.toThrow("SESSION_UNAVAILABLE");
+  const pair=await Promise.all([submitFeedback(payload,db),submitFeedback(payload,db)]);
+  expect(pair[0]).toEqual(pair[1]);expect(await db.feedback.count({where:{sessionId:session.sessionId}})).toBe(1);
+  const record=await db.feedback.findUniqueOrThrow({where:{id:pair[0].receiptId},include:{accessToken:true,jobs:true}});expect(record.businessId).toBe(businessId);expect(record.jobs).toHaveLength(1);expect(record.jobs[0].status).toBe("PENDING");expect(record.accessToken?.tokenHash).toBe(createHash("sha256").update(pair[0].privateCode).digest("hex"));
+  await expect(submitFeedback({...payload,writtenText:"Changed"},db)).rejects.toThrow("SUBMISSION_CONFLICT");
+  await expect(submitFeedback({...payload,submissionKey:randomUUID()},db)).rejects.toThrow("SUBMISSION_CONFLICT");
+  const session2=await startSession(sessionInput,db);await expect(submitFeedback({...payload,sessionId:session2.sessionId,sessionToken:session2.sessionToken},db)).rejects.toThrow("SUBMISSION_CONFLICT");
+  const rating=await submitFeedback({...payload,sessionId:session2.sessionId,sessionToken:session2.sessionToken,submissionKey:randomUUID(),contentType:"RATING",writtenText:null},db);
+  expect(await db.processingJob.count({where:{feedbackId:rating.receiptId}})).toBe(0);
+  const expired=await startSession(sessionInput,db);await db.feedbackSession.update({where:{id:expired.sessionId},data:{startedAt:new Date(Date.now()-3600000),expiresAt:new Date(Date.now()-1000)}});
+  await expect(submitFeedback({...payload,sessionId:expired.sessionId,sessionToken:expired.sessionToken,submissionKey:randomUUID()},db)).rejects.toThrow("SESSION_UNAVAILABLE");
+  const pending=await startSession(sessionInput,db);
+  const location=await db.businessLocation.findFirstOrThrow({where:{businessId:otherBusiness}});
+  await expect(db.feedbackLink.create({data:{businessId,locationId:location.id,label:"Invalid tenant",publicToken:"C".repeat(43)}})).rejects.toThrow();
+  await disableLink(owner,link.id,db);
+  await expect(resolvePublicLink(link.publicToken,db)).rejects.toThrow("LINK_UNAVAILABLE");
+  await expect(submitFeedback({...payload,sessionId:pending.sessionId,sessionToken:pending.sessionToken,submissionKey:randomUUID()},db)).rejects.toThrow("LINK_UNAVAILABLE");
+  expect(await submitFeedback(payload,db)).toEqual(pair[0]); // committed retries remain safe after disabling.
+},30000);

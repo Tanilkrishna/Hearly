@@ -1,0 +1,1 @@
+export default function NotFound(){return <main className="min-h-screen flex items-center justify-center px-5"><section className="surface max-w-md"><p className="brand">hearly.</p><h1 className="text-2xl font-semibold mt-6">Feedback link unavailable</h1><p className="mt-3 text-slate-600">This link may be disabled or test collection may be turned off.</p></section></main>;}
