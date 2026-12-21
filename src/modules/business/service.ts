@@ -34,7 +34,7 @@ export async function createBusiness(userId:string,input:CreateBusiness,db:DB=ge
   }
 }
 export async function updateBusiness(userId:string,id:string,input:UpdateBusiness,db:DB=getDatabase()) {
-  if(input.collectionEnabled&&(!sandboxCollectionEnabled()||!input.enabledMethods.some(m=>m==="TEXT"||m==="RATING")))throw new BusinessError("FORBIDDEN");
+  if(input.collectionEnabled&&(!sandboxCollectionEnabled()||input.enabledMethods.length===0))throw new BusinessError("FORBIDDEN");
   return db.$transaction(async tx=>{
     const {locationName,address,enabledMethods,collectionEnabled,...profile}=input;
     const updated=await tx.business.updateMany({where:scoped(userId,id),data:profile});

@@ -1,0 +1,24 @@
+import {test,expect} from "@playwright/test";
+test("synthetic microphone records, discards, re-records and submits voice feedback",async({page,context})=>{
+  const token=process.env.TEST_FEEDBACK_LINK_TOKEN;
+  test.skip(!token,"Requires isolated synthetic voice fixture");
+  await context.grantPermissions(["microphone"]);
+  await page.goto("/f/"+token);
+  await page.getByRole("checkbox",{name:"I agree to save this synthetic feedback."}).check();
+  await page.getByRole("checkbox",{name:"I agree to record synthetic audio."}).check();
+  await page.getByRole("button",{name:"Record voice feedback"}).click();
+  await expect(page.getByRole("button",{name:"Stop recording"})).toBeVisible();
+  await page.waitForTimeout(1200);await page.getByRole("button",{name:"Stop recording"}).click();
+  await expect(page.locator("audio")).toBeVisible();
+  await page.getByRole("button",{name:"Discard recording"}).click();
+  await expect(page.locator("audio")).toHaveCount(0);
+  await page.getByRole("button",{name:"Record voice feedback"}).click();
+  await expect(page.getByRole("button",{name:"Stop recording"})).toBeVisible();
+  await page.waitForTimeout(1500);await page.getByRole("button",{name:"Stop recording"}).click();
+  await expect(page.locator("audio")).toBeVisible();
+  const upload=page.waitForResponse(r=>r.url().endsWith("/audio")&&r.request().method()==="POST");
+  const submission=page.waitForResponse(r=>r.url().endsWith("/api/v1/public/feedback")&&r.request().method()==="POST");
+  await page.getByRole("button",{name:"Send feedback"}).click();
+  expect((await upload).status()).toBe(201);expect((await submission).status()).toBe(201);
+  await expect(page.getByRole("heading",{name:"Thank you!"})).toBeVisible();
+});

@@ -144,6 +144,7 @@ model FeedbackLink {
   location BusinessLocation @relation(fields:[locationId,businessId],references:[id,businessId],onDelete:Restrict)
   sessions FeedbackSession[]
   feedback Feedback[]
+  audioAssets AudioAsset[]
   @@unique([id,businessId,locationId])
   @@index([businessId,createdAt])
   @@map("feedback_links")
@@ -170,7 +171,8 @@ model FeedbackSession {
   completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
   language String @db.VarChar(8)
   link FeedbackLink @relation(fields:[linkId],references:[id],onDelete:Restrict)
-  consent ConsentRecord?
+  consents ConsentRecord[]
+  audioAsset AudioAsset?
   feedback Feedback?
   @@unique([id,linkId])
   @@index([linkId,startedAt])
@@ -180,7 +182,7 @@ model FeedbackSession {
 
 model ConsentRecord {
   id String @id @default(uuid()) @db.Uuid
-  sessionId String @unique @map("session_id") @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
   noticeVersionId String @map("notice_version_id") @db.Uuid
   noticeLanguage String @map("notice_language") @db.VarChar(8)
   purpose String @db.VarChar(32)
@@ -189,6 +191,7 @@ model ConsentRecord {
   withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(3)
   session FeedbackSession @relation(fields:[sessionId],references:[id],onDelete:Restrict)
   notice PrivacyNoticeVersion @relation(fields:[noticeVersionId],references:[id],onDelete:Restrict)
+  @@unique([sessionId,purpose])
   @@map("consent_records")
 }
 
@@ -211,10 +214,12 @@ model Feedback {
   link FeedbackLink @relation(fields:[linkId,businessId,locationId],references:[id,businessId,locationId],onDelete:Restrict)
   session FeedbackSession @relation(fields:[sessionId,linkId],references:[id,linkId],onDelete:Restrict)
   accessToken FeedbackAccessToken?
+  audioAsset AudioAsset?
   jobs ProcessingJob[]
   @@unique([sessionId,linkId])
   @@unique([businessId,submissionKey])
   @@unique([id,businessId])
+  @@unique([id,sessionId,businessId])
   @@index([businessId,submittedAt,id])
   @@map("feedback")
 }
@@ -241,4 +246,30 @@ model ProcessingJob {
   feedback Feedback @relation(fields:[feedbackId,businessId],references:[id,businessId],onDelete:Restrict)
   @@index([status,availableAt])
   @@map("processing_jobs")
+}
+
+model AudioAsset {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  locationId String @map("location_id") @db.Uuid
+  linkId String @map("link_id") @db.Uuid
+  sessionId String @unique @map("session_id") @db.Uuid
+  feedbackId String? @unique @map("feedback_id") @db.Uuid
+  state String @default("STAGED") @db.VarChar(16)
+  sourceMime String @map("source_mime") @db.VarChar(32)
+  mime String @default("audio/wav") @db.VarChar(32)
+  codec String @default("pcm_s16le") @db.VarChar(32)
+  durationMs Int @map("duration_ms")
+  sizeBytes Int @map("size_bytes")
+  sha256 String @db.VarChar(64)
+  bytes Bytes
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  link FeedbackLink @relation(fields:[linkId,businessId,locationId],references:[id,businessId,locationId],onDelete:Restrict)
+  session FeedbackSession @relation(fields:[sessionId,linkId],references:[id,linkId],onDelete:Restrict)
+  feedback Feedback? @relation(fields:[feedbackId,sessionId,businessId],references:[id,sessionId,businessId],onDelete:Restrict)
+  @@unique([sessionId,linkId])
+  @@unique([feedbackId,sessionId,businessId])
+  @@index([state,expiresAt])
+  @@map("audio_assets")
 }

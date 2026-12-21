@@ -32,7 +32,7 @@ it("enforces tenant, consent, active link, atomic idempotency, receipt and pendi
   const sessionInput={publicToken:link.publicToken,noticeVersionId:publicData.notice.id,consent:true as const,language:"te" as const};
   await expect(startSession({...sessionInput,noticeVersionId:randomUUID()},db)).rejects.toThrow("NOTICE_CHANGED");
   const session=await startSession(sessionInput,db);
-  const saved=await db.feedbackSession.findUniqueOrThrow({where:{id:session.sessionId},include:{consent:true}});expect(saved.tokenHash).not.toBe(session.sessionToken);expect(saved.consent?.noticeLanguage).toBe("en");
+  const saved=await db.feedbackSession.findUniqueOrThrow({where:{id:session.sessionId},include:{consents:true}});expect(saved.tokenHash).not.toBe(session.sessionToken);expect(saved.consents[0]?.noticeLanguage).toBe("en");
   const payload={sessionId:session.sessionId,sessionToken:session.sessionToken,submissionKey:randomUUID(),contentType:"TEXT" as const,rating:5,writtenText:"Synthetic feedback"};
   await expect(submitFeedback({...payload,sessionToken:"B".repeat(43)},db)).rejects.toThrow("SESSION_UNAVAILABLE");
   const pair=await Promise.all([submitFeedback(payload,db),submitFeedback(payload,db)]);

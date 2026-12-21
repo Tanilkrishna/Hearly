@@ -13,6 +13,6 @@ export const createBusinessSchema = profile;
 export const updateBusinessSchema = profile.extend({
   enabledMethods:z.array(z.enum(methods)).max(3).refine(values=>new Set(values).size===values.length),
   collectionEnabled:z.boolean(),
-}).strict().refine(v=>!v.collectionEnabled||v.enabledMethods.some(m=>m==="TEXT"||m==="RATING"),"Enable text or rating first");
+}).strict().refine(v=>!v.collectionEnabled||v.enabledMethods.length>0,"Enable at least one feedback method");
 export type CreateBusiness = z.infer<typeof createBusinessSchema>;
 export type UpdateBusiness = z.infer<typeof updateBusinessSchema>;
