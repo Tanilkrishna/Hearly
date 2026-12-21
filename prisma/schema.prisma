@@ -94,6 +94,7 @@ model Business {
   memberships     BusinessMembership[]
   locations       BusinessLocation[]
   settings        BusinessSettings?
+  aiDailyBudgets AiDailyBudget[]
   @@map("businesses")
 }
 
@@ -216,6 +217,9 @@ model Feedback {
   accessToken FeedbackAccessToken?
   audioAsset AudioAsset?
   jobs ProcessingJob[]
+  transcriptions Transcription[]
+  analyses FeedbackAnalysis[]
+  complaint Complaint?
   @@unique([sessionId,linkId])
   @@unique([businessId,submissionKey])
   @@unique([id,businessId])
@@ -243,8 +247,16 @@ model ProcessingJob {
   attemptCount Int @default(0) @map("attempt_count")
   availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(3)
   generation Int @default(0)
+  leaseToken String? @map("lease_token") @db.Uuid
+  leaseExpiresAt DateTime? @map("lease_expires_at") @db.Timestamptz(3)
+  fencingVersion Int @default(0) @map("fencing_version")
+  lastErrorCode String? @map("last_error_code") @db.VarChar(64)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   feedback Feedback @relation(fields:[feedbackId,businessId],references:[id,businessId],onDelete:Restrict)
+  usage UsageRecord[]
+  @@unique([id,businessId])
   @@index([status,availableAt])
+  @@index([status,leaseExpiresAt])
   @@map("processing_jobs")
 }
 
@@ -272,4 +284,108 @@ model AudioAsset {
   @@unique([feedbackId,sessionId,businessId])
   @@index([state,expiresAt])
   @@map("audio_assets")
+}
+
+model Transcription {
+  id String @id @default(uuid()) @db.Uuid
+  feedbackId String @map("feedback_id") @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  generation Int
+  revision Int @default(1)
+  provider String @db.VarChar(40)
+  model String @db.VarChar(80)
+  originalText String @map("original_text") @db.VarChar(8000)
+  language String @db.VarChar(16)
+  status String @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  feedback Feedback @relation(fields:[feedbackId,businessId],references:[id,businessId],onDelete:Restrict)
+  analyses FeedbackAnalysis[]
+  @@unique([feedbackId,generation,revision])
+  @@unique([id,feedbackId,businessId,generation])
+  @@map("transcriptions")
+}
+
+model FeedbackAnalysis {
+  id String @id @default(uuid()) @db.Uuid
+  feedbackId String @map("feedback_id") @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  generation Int
+  revision Int @default(1)
+  sourceTranscriptId String? @map("source_transcript_id") @db.Uuid
+  provider String @db.VarChar(40)
+  model String @db.VarChar(80)
+  promptVersion String @map("prompt_version") @db.VarChar(40)
+  taxonomyVersion String @map("taxonomy_version") @db.VarChar(32)
+  sentiment String @db.VarChar(16)
+  summary String @db.VarChar(500)
+  complaintDetected Boolean @map("complaint_detected")
+  complaintEvidence String? @map("complaint_evidence") @db.VarChar(300)
+  suggestedPriority String? @map("suggested_priority") @db.VarChar(16)
+  suggestedAction String? @map("suggested_action") @db.VarChar(300)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  feedback Feedback @relation(fields:[feedbackId,businessId],references:[id,businessId],onDelete:Restrict)
+  sourceTranscript Transcription? @relation(fields:[sourceTranscriptId,feedbackId,businessId,generation],references:[id,feedbackId,businessId,generation],onDelete:Restrict)
+  topics FeedbackTopic[]
+  complaints Complaint[]
+  @@unique([feedbackId,generation,revision])
+  @@unique([id,feedbackId,businessId])
+  @@map("feedback_analyses")
+}
+
+model FeedbackTopic {
+  analysisId String @map("analysis_id") @db.Uuid
+  code String @db.VarChar(32)
+  sentiment String @db.VarChar(16)
+  evidence String @db.VarChar(300)
+  analysis FeedbackAnalysis @relation(fields:[analysisId],references:[id],onDelete:Cascade)
+  @@id([analysisId,code])
+  @@map("feedback_topics")
+}
+
+model Complaint {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  feedbackId String @unique @map("feedback_id") @db.Uuid
+  sourceAnalysisId String @map("source_analysis_id") @db.Uuid
+  status String @default("NEW") @db.VarChar(24)
+  priority String @default("NORMAL") @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  feedback Feedback @relation(fields:[feedbackId,businessId],references:[id,businessId],onDelete:Restrict)
+  analysis FeedbackAnalysis @relation(fields:[sourceAnalysisId,feedbackId,businessId],references:[id,feedbackId,businessId],onDelete:Restrict)
+  @@unique([feedbackId,businessId])
+  @@index([businessId,status])
+  @@map("complaints")
+}
+
+model UsageRecord {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  jobId String @map("job_id") @db.Uuid
+  attempt Int
+  provider String @db.VarChar(40)
+  model String @db.VarChar(80)
+  unit String @db.VarChar(16)
+  quantity Int
+  estimatedCostMicros Int @map("estimated_cost_micros")
+  reportedCostMicros Int? @map("reported_cost_micros")
+  currency String @default("USD") @db.VarChar(3)
+  status String @default("RESERVED") @db.VarChar(16)
+  providerRequestId String? @map("provider_request_id") @db.VarChar(128)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  job ProcessingJob @relation(fields:[jobId,businessId],references:[id,businessId],onDelete:Restrict)
+  @@unique([jobId,attempt])
+  @@index([businessId,createdAt])
+  @@map("usage_records")
+}
+
+model AiDailyBudget {
+  businessId String @map("business_id") @db.Uuid
+  day DateTime @db.Date
+  attempts Int @default(0)
+  audioMs Int @default(0) @map("audio_ms")
+  textChars Int @default(0) @map("text_chars")
+  reservedCostMicros Int @default(0) @map("reserved_cost_micros")
+  business Business @relation(fields:[businessId],references:[id],onDelete:Restrict,map:"budget_business_fk")
+  @@id([businessId,day])
+  @@map("ai_daily_budgets")
 }
