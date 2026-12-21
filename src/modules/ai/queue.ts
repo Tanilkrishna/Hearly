@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import {Prisma} from "@/generated/prisma/client";
 import {createDatabase,getDatabase} from "@/infrastructure/database/client";
 import {JOB_LEASE_SECONDS,MAX_ATTEMPTS,DAILY_LIMITS} from "./config";
+import {NOTICE_ID,AUDIO_NOTICE_ID} from "@/modules/feedback/notices";
 import {ProviderError,type AiProvider} from "./contracts";
 type DB=ReturnType<typeof createDatabase>;
 export type Tx=Prisma.TransactionClient;
@@ -35,9 +36,9 @@ export async function lockClaim(tx:Tx,claim:Claim){
   return feedback??null;
 }
 export async function consentValid(tx:Tx,claim:Claim){
-  const row=await tx.feedback.findUnique({where:{id:claim.feedbackId},select:{contentType:true,session:{select:{consents:{select:{purpose:true,decision:true,withdrawnAt:true}}}}}});
-  return Boolean(row?.session.consents.some(c=>c.purpose==="FEEDBACK_COLLECTION"&&c.decision&&!c.withdrawnAt)&&
-    (row?.contentType!=="VOICE"||row.session.consents.some(c=>c.purpose==="AUDIO_RECORDING"&&c.decision&&!c.withdrawnAt)));
+  const row=await tx.feedback.findUnique({where:{id:claim.feedbackId},select:{contentType:true,session:{select:{consents:{select:{purpose:true,noticeVersionId:true,decision:true,withdrawnAt:true}}}}}});
+  return Boolean(row?.session.consents.some(c=>c.purpose==="FEEDBACK_COLLECTION"&&c.noticeVersionId===NOTICE_ID&&c.decision&&!c.withdrawnAt)&&
+    (row?.contentType!=="VOICE"||row.session.consents.some(c=>c.purpose==="AUDIO_RECORDING"&&c.noticeVersionId===AUDIO_NOTICE_ID&&c.decision&&!c.withdrawnAt)));
 }
 export async function cancelLocked(tx:Tx,claim:Claim,code="GENERATION_OR_CONSENT_CHANGED"){
   await tx.usageRecord.updateMany({where:{jobId:claim.id,attempt:claim.attemptCount,status:"RESERVED"},data:{status:"UNKNOWN"}});

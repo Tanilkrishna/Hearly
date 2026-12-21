@@ -6,3 +6,5 @@ allowBuilds:
   prisma: true
   sharp: true
   esbuild: true
+overrides:
+  effect: 3.22.1

@@ -7,7 +7,7 @@ export default function Home() {
         <h1 className="mt-12 text-3xl font-semibold tracking-tight">Development environment</h1>
         <p className="mt-3 leading-relaxed text-slate-600">The application foundation is being built. Customer feedback is not enabled yet.</p>
       <Link href="/account" className="primary mt-6">Business owner sign in</Link>
-      </section>
+      <p className="mt-4"><Link href="/privacy" className="text-link">Manage your feedback receipt</Link></p></section>
     </main>
   );
 }

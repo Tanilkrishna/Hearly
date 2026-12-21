@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {useRef,useState} from "react";
 import VoiceRecorder from "./voice-recorder";
 import {languages} from "@/modules/business/contracts";
@@ -35,7 +36,7 @@ export default function FeedbackForm({link,token}:{link:PublicLink;token:string}
   }
   return <main className="min-h-screen px-4 py-8 flex items-start justify-center"><section className="surface w-full max-w-md">
     <span className="brand">hearly.</span><p className="mt-6 text-sm text-slate-600">{link.businessName} · {link.locationName}</p>
-    {receipt?<><h1 className="text-3xl font-semibold mt-2">Thank you!</h1><p className="mt-3">Your test feedback was saved.</p><p className="mt-5 text-sm">Receipt</p><p className="font-mono text-sm break-all">{receipt.receiptId}</p><p className="mt-4 text-sm">Private receipt code (keep confidential; management tools are not available yet)</p><p className="font-mono text-sm break-all">{receipt.privateCode}</p><button className="primary mt-4" onClick={()=>{const blob=new Blob(["Hearly local test receipt\n"+receipt.receiptId+"\nPrivate code: "+receipt.privateCode],{type:"text/plain"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="hearly-receipt.txt";a.click();URL.revokeObjectURL(url);}}>Save receipt</button></>:<>
+    {receipt?<><h1 className="text-3xl font-semibold mt-2">Thank you!</h1><p className="mt-3">Your test feedback was saved.</p><p className="mt-5 text-sm">Receipt</p><p className="font-mono text-sm break-all">{receipt.receiptId}</p><p className="mt-4 text-sm">Private receipt code (keep confidential)</p><p className="font-mono text-sm break-all">{receipt.privateCode}</p><button className="primary mt-4" onClick={()=>{const blob=new Blob(["Hearly local test receipt\n"+receipt.receiptId+"\nPrivate code: "+receipt.privateCode],{type:"text/plain"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="hearly-receipt.txt";a.click();URL.revokeObjectURL(url);}}>Save receipt</button><p className="mt-4"><Link className="text-link" href="/privacy">Manage or delete your feedback</Link></p></>:<>
     <h1 className="mt-2 text-3xl font-semibold">How was your service?</h1>
     <p className="mt-2 text-sm text-slate-600">Local test only. No real customer information.</p>
     <form onSubmit={submit} className="mt-6 space-y-5">

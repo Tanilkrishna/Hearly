@@ -1,5 +1,5 @@
 # Hearly
-Voice-first feedback for local service businesses. S1.6 local synthetic-only owner workspace; no real customer collection or live AI provider is enabled.
+Voice-first feedback for local service businesses. S1.7 local synthetic-only owner workspace and privacy controls; no real customer collection or live AI provider is enabled.
  
 ## Local setup
 Node 24, pnpm 11.25.0, Docker with Compose. Copy .env.example to .env (local credentials only). 
@@ -53,3 +53,14 @@ Text fixture analysis uses explicitly limited English/Telugu literal rules; outp
 Apply the owner workspace migration, sign in and use **Open feedback dashboard** in business settings (or visit /business/inbox). The overview and inbox use actual database rows, not example charts. Default date range is the last 30 local calendar days. Search, method, sentiment, review and complaint filters affect the inbox and export; overview uses dates only. The CSV is limited to 5,000 results and spreadsheet formulas are escaped. The audio endpoint is authenticated and checks ownership, consent, attachment state and expiry on every request.
 
 Corrections append actor-attributed entries without overwriting customer text or original model output. Transcript corrections suppress stale analysis and topics; a subsequent owner sentiment correction is explicitly attributed. Automatic reanalysis of owner corrections is deferred. Complaint transitions and notes are audited independently of the original model output. No real recordings, external provider, deployment or pilot authorized. See ADR-006 and S1.6 verification for limits.
+
+## S1.7 synthetic privacy and hardening
+After migrations, local receipt holders can visit /privacy (or follow the receipt link), enter the UUID and private code, view their test review, load its recording, record an idempotent correction, or confirm withdrawal/deletion. The original content is preserved for corrections. Deletion/withdrawal remove live local records only, not prior exports or backups. No real data permitted. Old open feedback sessions must refresh the notice before submission; old AI jobs are cancelled rather than processing under outdated synthetic consent.
+
+```sh
+pnpm diagnose              # aggregate read-only diagnostics, exit 2 for stale/overdue work
+pnpm maintenance --once    # one bounded retention batch, local sandbox only
+pnpm maintenance           # opt-in local recurring retention until stopped
+```
+
+For the synthetic HTTP burst only, start the app with the isolated browser test DB, set TEST_DATABASE_URL and DATABASE_URL to the same loopback hearly_test database, set TEST_FEEDBACK_LINK_TOKEN using scripts/seed-feedback-test.ts, and enable local test collection. Run `pnpm diagnose:load`. It writes 10 synthetic reviews and verifies 10 identical retries do not duplicate them. Never run against real data. See ADR-007 and S1.7 verification for outstanding release gates.

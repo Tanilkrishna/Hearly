@@ -1,4 +1,5 @@
 import {createHash,createHmac,randomBytes} from "node:crypto";
+import {databaseConflict,conflictBackoff} from "@/infrastructure/database/conflicts";
 import {Prisma} from "@/generated/prisma/client";
 import {getDatabase,createDatabase} from "@/infrastructure/database/client";
 import {RequestError} from "@/modules/business/http";
@@ -7,9 +8,7 @@ import {sandboxCollectionEnabled} from "./config";
 import {linkCreateSchema,sessionSchema,submitSchema,type StartSession,type SubmitFeedback} from "./contracts";
 type DB=ReturnType<typeof createDatabase>;
 type Tx=Prisma.TransactionClient;
-const PREVIOUS_NOTICE_ID="f392a716-eef8-4fb8-b855-11f845dad0e3";
-const NOTICE_ID="c2c32bca-ac7c-43ca-ad02-b0407f7e721c";
-const AUDIO_NOTICE_ID="0d3dff69-2698-4729-9f0a-89de2c14a481";
+import {NOTICE_ID,AUDIO_NOTICE_ID} from "./notices";
 const hash=(value:string)=>createHash("sha256").update(value).digest("hex");
 const randomToken=()=>randomBytes(32).toString("base64url");
 const scoped=(ownerId:string,businessId?:string)=>({...(businessId?{businessId}:{}),location:{status:"ACTIVE",business:{status:"ACTIVE",memberships:{some:{userId:ownerId,role:"OWNER",status:"ACTIVE",user:{status:"ACTIVE",emailVerified:true}}}}}});
@@ -26,7 +25,7 @@ function checkLink(link:LiveLink|null):LiveLink {
 }
 function enabled(link:LiveLink){return link.location.business.settings!.enabledMethods.filter(m=>m==="TEXT"||m==="RATING"||m==="VOICE");}
 async function serial<T>(db:DB,run:(tx:Tx)=>Promise<T>):Promise<T>{
-  for(let attempt=0;attempt<4;attempt++)try{return await db.$transaction(run,{isolationLevel:"Serializable"});}catch(error){if(!(error instanceof Prisma.PrismaClientKnownRequestError)||!["P2034","P2002"].includes(error.code))throw error;if(attempt===3)throw new RequestError(409,"RETRY_CONFLICT");}
+  for(let attempt=0;attempt<8;attempt++)try{return await db.$transaction(run,{isolationLevel:"Serializable",maxWait:10000,timeout:15000});}catch(error){if(!databaseConflict(error))throw error;if(attempt===7)throw new RequestError(409,"RETRY_CONFLICT");await conflictBackoff(attempt);}
   throw new RequestError(409,"RETRY_CONFLICT");
 }
 export async function listLinks(ownerId:string,db:DB=getDatabase()){
@@ -90,7 +89,7 @@ export async function submitFeedback(input:SubmitFeedback,db:DB=getDatabase()){
       if(prior.privacyState!=="ACTIVE"||!prior.accessToken||prior.accessToken.revokedAt||prior.accessToken.expiresAt<=now||now.getTime()-prior.submittedAt.getTime()>86400000)throw new RequestError(404,"SESSION_UNAVAILABLE");
       return receipt(parsed,prior.id,prior.submittedAt);
     }
-    if(session.expiresAt<=now||session.completedAt||!session.consents.some(c=>c.purpose==="FEEDBACK_COLLECTION"&&c.decision&&!c.withdrawnAt&&[NOTICE_ID,PREVIOUS_NOTICE_ID].includes(c.noticeVersionId)))throw new RequestError(404,"SESSION_UNAVAILABLE");
+    if(session.expiresAt<=now||session.completedAt||!session.consents.some(c=>c.purpose==="FEEDBACK_COLLECTION"&&c.decision&&!c.withdrawnAt&&c.noticeVersionId===NOTICE_ID))throw new RequestError(404,"SESSION_UNAVAILABLE");
     const link=checkLink(session.link),methods=enabled(link);
     if(!methods.includes(parsed.contentType)||(parsed.rating!==null&&!methods.includes("RATING")))throw new RequestError(422,"METHOD_UNAVAILABLE");
     if(parsed.contentType==="VOICE"){
