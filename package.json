@@ -18,8 +18,8 @@
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:test": "node --import tsx scripts/migrate-test.ts",
-    "worker:check": "tsx src/worker/index.ts --check",
-    "worker": "tsx src/worker/index.ts"
+    "worker:check": "node --import tsx src/worker/index.ts --check",
+    "worker": "node --import tsx src/worker/index.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
