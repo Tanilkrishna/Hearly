@@ -11,4 +11,5 @@ it("connects to isolated PostgreSQL and verifies the applied migration", async (
   expect(await db.systemMetadata.findUnique({where:{key:"feedback_collection_version"}})).toMatchObject({value:"1"});
   expect(await db.systemMetadata.findUnique({where:{key:"voice_feedback_version"}})).toMatchObject({value:"1"});
   expect(await db.systemMetadata.findUnique({where:{key:"ai_pipeline_version"}})).toMatchObject({value:"1"});
+  expect(await db.systemMetadata.findUnique({where:{key:"owner_workspace_version"}})).toMatchObject({value:"1"});
 });

@@ -11,11 +11,11 @@ export async function authorize(request:Request,mutation=false) {
   if(!user)throw new RequestError(401,"UNAUTHENTICATED");
   return user;
 }
-export async function parseBody<T>(request:Request,schema:ZodType<T>) {
+export async function parseBody<T>(request:Request,schema:ZodType<T>,maxBytes=8192) {
   if(!request.headers.get("content-type")?.startsWith("application/json"))throw new RequestError(415,"INVALID_CONTENT_TYPE");
   const reader=request.body?.getReader();if(!reader)throw new RequestError(400,"INVALID_BODY");
   const decoder=new TextDecoder();let text="",size=0;
-  try {while(true){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.byteLength;if(size>8192){await reader.cancel();throw new RequestError(413,"BODY_TOO_LARGE");}text+=decoder.decode(chunk.value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}
+  try {while(true){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.byteLength;if(size>maxBytes){await reader.cancel();throw new RequestError(413,"BODY_TOO_LARGE");}text+=decoder.decode(chunk.value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}
   let body:unknown;try{body=JSON.parse(text);}catch{throw new RequestError(400,"INVALID_JSON");}
   const parsed=schema.safeParse(body);if(!parsed.success)throw new RequestError(400,"INVALID_INPUT");
   return parsed.data;

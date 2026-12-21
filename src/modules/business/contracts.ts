@@ -2,7 +2,7 @@ import { z } from "zod";
 export const categories = ["SALON","RESTAURANT","RETAIL","REPAIR","HOME_SERVICES","FITNESS","OTHER"] as const;
 export const languages = ["en","te","hi","ta","kn"] as const;
 export const methods = ["TEXT","RATING","VOICE"] as const;
-const timezone = z.string().max(64).refine(value=>{try{new Intl.DateTimeFormat("en",{timeZone:value});return true;}catch{return false;}});
+const timezone = z.string().max(64).refine(value=>{try{if(!/^(?:UTC|[A-Za-z_+-]+\/[A-Za-z0-9_+\-/]+)$/.test(value))return false;new Intl.DateTimeFormat("en",{timeZone:value});return true;}catch{return false;}});
 const profile = z.object({
   name:z.string().trim().min(2).max(120),
   category:z.enum(categories), defaultLanguage:z.enum(languages), timezone,

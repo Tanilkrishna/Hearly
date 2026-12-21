@@ -2,7 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 import { readRuntimeEnv } from "@/config/env";
 export function createDatabase(connectionString: string) {
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 3000, max: 5 }) });
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString, options: "-c timezone=UTC", connectionTimeoutMillis: 3000, max: 5 }) });
 }
 const globalDb = globalThis as typeof globalThis & { hearlyDb?: ReturnType<typeof createDatabase> };
 export function getDatabase() {

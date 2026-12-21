@@ -1,0 +1,82 @@
+import {afterAll,beforeAll,expect,it,vi} from "vitest";
+import {randomUUID} from "node:crypto";
+import {isolatedTestDatabase} from "@/config/env";
+import {createDatabase} from "@/infrastructure/database/client";
+import {createBusiness,updateBusiness} from "@/modules/business/service";
+import {createLink,resolvePublicLink,startSession,stageAudio,submitFeedback} from "@/modules/feedback/service";
+import {createFixtureProvider} from "@/modules/ai/fixture-provider";
+import {processOne} from "@/modules/ai/processor";
+import {listFeedback,getFeedback,getAudio,reviewFeedback,changeComplaint,correctFeedback,overview,exportFeedback} from "@/modules/owner/service";
+import {toneWav} from "../fixtures/synthetic-audio";
+let db:ReturnType<typeof createDatabase>;
+const owners:string[]=[],businesses:string[]=[];
+const profile={name:"Synthetic dashboard",category:"SALON" as const,defaultLanguage:"en" as const,timezone:"Asia/Kolkata",locationName:"Counter",address:null};
+async function seed(){
+ const u=await db.user.create({data:{name:"Test owner",email:randomUUID()+"@example.test",emailVerified:true}});owners.push(u.id);
+ const b=await createBusiness(u.id,profile,db);businesses.push(b.id);
+ await updateBusiness(u.id,b.id,{...profile,enabledMethods:["TEXT","RATING","VOICE"],collectionEnabled:true},db);
+ const link=await createLink(u.id,{businessId:b.id,label:"Test counter"},db),p=await resolvePublicLink(link.publicToken,db);
+ return {owner:u.id,business:b.id,link,p};
+}
+type Seed=Awaited<ReturnType<typeof seed>>;
+async function submit(s:Seed,kind:"TEXT"|"VOICE"|"RATING",text:string|null,rating:number|null){
+ const session=await startSession({publicToken:s.link.publicToken,noticeVersionId:s.p.notice.id,consent:true,language:"en",...(kind==="VOICE"?{audioConsent:{noticeVersionId:s.p.audioNotice!.id,consent:true}}:{})},db);
+ const asset=kind==="VOICE"?await stageAudio(session.sessionId,session.sessionToken,toneWav(1,440),"audio/wav",db):null;
+ const result=await submitFeedback({sessionId:session.sessionId,sessionToken:session.sessionToken,submissionKey:randomUUID(),contentType:kind,writtenText:text,rating,...(asset?{audioAssetId:asset.id}:{})},db);
+ return {id:result.receiptId,sha:asset?.sha256,session:session.sessionId};
+}
+beforeAll(()=>{db=createDatabase(isolatedTestDatabase());vi.stubEnv("FEEDBACK_SANDBOX_ENABLED","true");vi.stubEnv("BETTER_AUTH_URL","http://127.0.0.1:3100");});
+afterAll(async()=>{
+ if(db){const businessId={in:businesses};await db.ownerAction.deleteMany({where:{businessId}});await db.complaint.deleteMany({where:{businessId}});await db.feedbackAnalysis.deleteMany({where:{businessId}});await db.transcription.deleteMany({where:{businessId}});await db.usageRecord.deleteMany({where:{businessId}});await db.aiDailyBudget.deleteMany({where:{businessId}});await db.processingJob.deleteMany({where:{businessId}});await db.audioAsset.deleteMany({where:{businessId}});await db.feedback.deleteMany({where:{businessId}});await db.consentRecord.deleteMany({where:{session:{link:{businessId}}}});await db.feedbackSession.deleteMany({where:{link:{businessId}}});await db.feedbackLink.deleteMany({where:{businessId}});await db.business.deleteMany({where:{id:businessId}});await db.user.deleteMany({where:{id:{in:owners}}});await db.$disconnect();}vi.unstubAllEnvs();
+});
+it("reconciles metrics, filters, pagination, exports, immutable corrections, complaint transitions and tenant isolation",async()=>{
+ const a=await seed(),b=await seed();
+ const text=await submit(a,"TEXT","Slow service, rude staff",2);
+ expect(await processOne(createFixtureProvider(),db)).toBe("PROCESSED");
+ const voice=await submit(a,"VOICE",null,4);
+ const fixture=createFixtureProvider(new Map([[voice.sha!,{text:"Good service",language:"en",status:"READY"}]]));
+ expect(await processOne(fixture,db)).toBe("PROCESSED");expect(await processOne(fixture,db)).toBe("PROCESSED");
+ const rating=await submit(a,"RATING",null,5);
+ const formula=await submit(a,"TEXT","=1+1",null);
+ const other=await submit(b,"TEXT","Private other tenant",1);
+ const time=new Date("2026-12-21T18:30:00Z"); // midnight Dec 22 in Kolkata
+ await db.feedback.updateMany({where:{businessId:a.business},data:{submittedAt:time}});
+ await db.feedback.update({where:{id:formula.id},data:{submittedAt:new Date(time.getTime()-1)}});
+ expect(await db.$queryRawUnsafe("SHOW timezone")).toEqual([{TimeZone:"UTC"}]);
+ const q={businessId:a.business,from:"2026-12-22",to:"2026-12-22",limit:2};
+ const first=await listFeedback(a.owner,q,db);expect(first.items).toHaveLength(2);expect(first.nextCursor).not.toBeNull();
+ const second=await listFeedback(a.owner,{...q,cursor:first.nextCursor!},db);expect(second.items).toHaveLength(1);expect(new Set([...first.items,...second.items].map(r=>r.id))).toEqual(new Set([text.id,voice.id,rating.id]));
+ expect((await overview(a.owner,q,db))).toMatchObject({total:3,rated:3,averageRating:11/3,voice:1,known:2,positive:1,negative:1,fixture:2,complaints:1,open:1,responseRate:null});
+ expect((await listFeedback(a.owner,{...q,q:"rude"},db)).items.map(x=>x.id)).toEqual([text.id]);
+ expect((await listFeedback(a.owner,{...q,sentiment:"PENDING"},db)).items.map(x=>x.id)).toEqual([rating.id]);
+ expect((await exportFeedback(a.owner,{...q,from:"2026-12-21"},db))).toContain('"\'=1+1"');
+ await expect(listFeedback(b.owner,q,db)).rejects.toThrow("NOT_FOUND");
+ await expect(overview(b.owner,q,db)).rejects.toThrow("NOT_FOUND");
+ await expect(exportFeedback(b.owner,q,db)).rejects.toThrow("NOT_FOUND");
+ await expect(getFeedback(a.owner,a.business,other.id,db)).rejects.toThrow("NOT_FOUND");
+ await expect(getAudio(b.owner,a.business,voice.id,db)).rejects.toThrow("NOT_FOUND");
+ expect(Buffer.from(await getAudio(a.owner,a.business,voice.id,db)).subarray(0,4).toString()).toBe("RIFF");
+ const original=await getFeedback(a.owner,a.business,voice.id,db);expect(original).toMatchObject({originalTranscript:"Good service",sentiment:"POSITIVE",sentimentSource:"synthetic-fixture",correctionVersion:"0"});
+ const revision=await correctFeedback(a.owner,voice.id,{businessId:a.business,kind:"TRANSCRIPT",value:"Corrected voice review",expectedVersion:"0"},db);
+ await expect(correctFeedback(a.owner,voice.id,{businessId:a.business,kind:"SENTIMENT",value:"NEGATIVE",expectedVersion:"0"},db)).rejects.toThrow("STALE_UPDATE");
+ expect(await getFeedback(a.owner,a.business,voice.id,db)).toMatchObject({originalTranscript:"Good service",transcript:"Corrected voice review",sentiment:null,summary:null,topics:[]});
+ await correctFeedback(a.owner,voice.id,{businessId:a.business,kind:"SENTIMENT",value:"NEUTRAL",expectedVersion:revision.correctionVersion},db);
+ expect(await getFeedback(a.owner,a.business,voice.id,db)).toMatchObject({sentiment:"NEUTRAL",sentimentSource:"owner"});
+ expect(await db.transcription.findFirst({where:{feedbackId:voice.id}})).toMatchObject({originalText:"Good service"});
+ expect(await db.feedbackAnalysis.findFirst({where:{feedbackId:voice.id}})).toMatchObject({sentiment:"POSITIVE"});
+ const d=await getFeedback(a.owner,a.business,text.id,db),cid=d.complaintId!;
+ await expect(changeComplaint(a.owner,cid,{businessId:a.business,status:"RESOLVED",expected:"NEW"},db)).rejects.toThrow("INVALID_TRANSITION");
+ await expect(changeComplaint(b.owner,cid,{businessId:a.business,status:"ACKNOWLEDGED",expected:"NEW"},db)).rejects.toThrow("NOT_FOUND");
+ for(const [expected,status] of [["NEW","ACKNOWLEDGED"],["ACKNOWLEDGED","IN_PROGRESS"],["IN_PROGRESS","RESOLVED"]] as const)await changeComplaint(a.owner,cid,{businessId:a.business,expected,status,note:"Test follow-up"},db);
+ await reviewFeedback(a.owner,text.id,{businessId:a.business,status:"REVIEWED",expected:"NEW"},db);
+ await expect(reviewFeedback(b.owner,text.id,{businessId:a.business,status:"NEW",expected:"REVIEWED"},db)).rejects.toThrow("NOT_FOUND");
+ expect(await getFeedback(a.owner,a.business,text.id,db)).toMatchObject({reviewStatus:"REVIEWED",complaintStatus:"RESOLVED"});
+ expect(await overview(a.owner,q,db)).toMatchObject({known:2,positive:0,neutral:1,negative:1,fixture:1,resolved:1,open:0,unreviewed:2});
+ expect(await db.ownerAction.count({where:{businessId:a.business}})).toBe(6);
+ await db.consentRecord.updateMany({where:{sessionId:voice.session,purpose:"AUDIO_RECORDING"},data:{withdrawnAt:new Date()}});
+ await expect(getAudio(a.owner,a.business,voice.id,db)).rejects.toThrow("NOT_FOUND");
+ await expect(getFeedback(a.owner,a.business,voice.id,db)).rejects.toThrow("NOT_FOUND");
+ await db.feedback.update({where:{id:text.id},data:{privacyState:"RESTRICTED"}});
+ expect(await overview(a.owner,q,db)).toMatchObject({total:1,rated:1,averageRating:5,known:0,complaints:0});
+ expect((await listFeedback(a.owner,q,db)).items.map(r=>r.id)).toEqual([rating.id]);
+},60000);

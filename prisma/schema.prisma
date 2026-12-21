@@ -24,6 +24,7 @@ model User {
   sessions      Session[]
   accounts      Account[]
   memberships   BusinessMembership[]
+  ownerActions OwnerAction[]
   @@map("users")
 }
 
@@ -220,6 +221,7 @@ model Feedback {
   transcriptions Transcription[]
   analyses FeedbackAnalysis[]
   complaint Complaint?
+  ownerActions OwnerAction[]
   @@unique([sessionId,linkId])
   @@unique([businessId,submissionKey])
   @@unique([id,businessId])
@@ -388,4 +390,21 @@ model AiDailyBudget {
   business Business @relation(fields:[businessId],references:[id],onDelete:Restrict,map:"budget_business_fk")
   @@id([businessId,day])
   @@map("ai_daily_budgets")
+}
+
+model OwnerAction {
+  id BigInt @id @default(autoincrement())
+  businessId String @map("business_id") @db.Uuid
+  feedbackId String @map("feedback_id") @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  generation Int
+  kind String @db.VarChar(24)
+  value String @db.VarChar(8000)
+  priorValue String? @map("prior_value") @db.VarChar(24)
+  note String? @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  feedback Feedback @relation(fields:[feedbackId,businessId],references:[id,businessId],onDelete:Restrict)
+  actor User @relation(fields:[actorId],references:[id],onDelete:Restrict)
+  @@index([feedbackId,generation,kind,id])
+  @@map("owner_actions")
 }

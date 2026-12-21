@@ -1,5 +1,6 @@
 "use client";
 import { useEffect,useState } from "react";
+import Link from "next/link";
 import {useRouter} from "next/navigation";
 import { createAuthClient } from "better-auth/react";
 import FeedbackLinks from "./feedback-links";
@@ -18,7 +19,7 @@ export default function BusinessPage(){
   }
   async function signOut(){try{const result=await auth.signOut();if(result.error)throw Error();router.push("/account");}catch{setMessage("Unable to sign out. Try again.");}}
   return <main className="min-h-screen max-w-3xl mx-auto px-5 py-10"><header className="flex items-center justify-between mb-8"><span className="brand">hearly.</span><button className="text-link" onClick={signOut}>Sign out</button></header>
-    <section className="surface"><h1 className="text-3xl font-semibold">{id?"Business settings":"Set up your business"}</h1>
+    {id&&<div className="mb-5"><Link className="primary" href="/business/inbox">Open feedback dashboard</Link></div>}<section className="surface"><h1 className="text-3xl font-semibold">{id?"Business settings":"Set up your business"}</h1>
       <p className="mt-2 text-slate-600 text-sm">Local test collection only. Do not collect real customer information.</p>
       {loading?<p className="mt-6" role="status">{message||"Loading…"}</p>:<form className="mt-6 space-y-5" onSubmit={save}>
         <label>Business name<input required maxLength={120} value={form.name} onChange={e=>change("name",e.target.value)}/></label>

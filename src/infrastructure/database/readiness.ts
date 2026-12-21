@@ -1,5 +1,5 @@
 import { getDatabase } from "./client";
 export async function checkDatabase() {
-  const markers=await getDatabase().systemMetadata.findMany({where:{key:{in:["foundation_version","auth_business_version","feedback_collection_version","voice_feedback_version","ai_pipeline_version"]}}});
-  if(!["foundation_version","auth_business_version","feedback_collection_version","voice_feedback_version","ai_pipeline_version"].every(key=>markers.some(marker=>marker.key===key&&marker.value==="1")))throw new Error("Required migrations missing");
+  const markers=await getDatabase().systemMetadata.findMany({where:{key:{in:["foundation_version","auth_business_version","feedback_collection_version","voice_feedback_version","ai_pipeline_version","owner_workspace_version"]}}});
+  if(!["foundation_version","auth_business_version","feedback_collection_version","voice_feedback_version","ai_pipeline_version","owner_workspace_version"].every(key=>markers.some(marker=>marker.key===key&&marker.value==="1")))throw new Error("Required migrations missing");
 }
